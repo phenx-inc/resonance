@@ -1,0 +1,21 @@
+{
+  "name": "resonance",
+  "productName": "Resonance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "build/desktop/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:audio": "node scripts/build-audio.mjs",
+    "bundle:mac": "npm run build && npm run build:audio && node scripts/bundle-mac.mjs",
+    "start": "npm run build && electron .",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "mcp": "node build/desktop/mcp.js"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "electron": "45.5.0",
+    "typescript": "5.9.3"
+  }
+}

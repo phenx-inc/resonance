@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:;">
+  <title>Resonance</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="identity">
+        <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <h1>Resonance</h1>
+      </div>
+      <div class="route-controls">
+        <span id="route-state" class="status">Starting</span>
+        <button id="route-action" type="button" class="primary" disabled>Enable EQ</button>
+      </div>
+    </header>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <section class="selectors" aria-label="Playback setup">
+      <label>Output <select id="output"></select></label>
+      <label>Reference preset <select id="preset"></select></label>
+    </section>
+
+    <section class="panel signal-panel" aria-labelledby="signal-title">
+      <div class="panel-heading signal-heading">
+        <h2 id="signal-title">Frequency spectrum</h2>
+        <div class="buttons">
+          <span id="signal-mode" class="signal-mode">Idle</span>
+          <label class="toggle"><input id="bypass" type="checkbox"> Bypass EQ</label>
+        </div>
+      </div>
+      <canvas id="spectrum" role="img" tabindex="0"
+        aria-label="Live output spectrum and EQ filter gain by frequency. Use arrow keys to inspect boosts, cuts, and differences from the reference preset."></canvas>
+      <div class="response-footer">
+        <div class="legend"><span>Output</span><span>Boost</span><span>Cut</span><span>Preset</span></div>
+        <output id="curve-readout" hidden></output>
+        <div class="metrics">
+          <span>Preamp <strong id="effective-preamp">—</strong></span>
+          <span>Headroom <strong id="headroom">—</strong></span>
+        </div>
+      </div>
+      <div class="signal-meters">
+        <div class="signal-meter left-meter">
+          <span class="meter-channel">L</span><meter id="signal-left" aria-label="Left output RMS level" min="0" max="1" value="0"></meter>
+          <span id="signal-left-value" class="meter-value">−∞</span>
+        </div>
+        <div class="signal-meter right-meter">
+          <span class="meter-channel">R</span><meter id="signal-right" aria-label="Right output RMS level" min="0" max="1" value="0"></meter>
+          <span id="signal-right-value" class="meter-value">−∞</span>
+        </div>
+        <span class="meter-unit">Peak dBFS</span>
+      </div>
+    </section>
+
+    <section class="panel editor">
+      <div class="panel-heading">
+        <h2>Equalizer</h2>
+        <div class="buttons">
+          <button id="undo" type="button">Undo</button>
+          <button id="restore" type="button">Restore reference</button>
+          <button id="add-band" type="button">Add band</button>
+        </div>
+      </div>
+      <div class="band-table">
+        <table>
+          <thead><tr><th scope="col">On</th><th scope="col">Filter</th><th scope="col">Frequency · Hz</th><th scope="col">Gain · dB</th><th scope="col">Q</th><th scope="col">Channel</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+          <tbody id="bands"></tbody>
+        </table>
+      </div>
+      <p id="empty" hidden>Flat response. Add a band to start tuning.</p>
+      <div class="editor-footer">
+        <label>Requested preamp <input id="preamp" type="number" min="-36" max="0" step="0.1"> dB</label>
+        <div class="buttons">
+          <button id="import" type="button">Import</button>
+          <button id="export" type="button">Export</button>
+          <button id="save" class="primary" type="button">Save preset</button>
+        </div>
+      </div>
+      <form id="save-form" hidden>
+        <label for="preset-name">Preset name</label>
+        <input id="preset-name" maxlength="100" required>
+        <button type="submit" class="primary">Save</button>
+        <button id="cancel-save" type="button">Cancel</button>
+      </form>
+    </section>
+
+    <section class="panel agent">
+      <div class="panel-heading">
+        <h2>Agent control</h2>
+        <label class="toggle"><input id="agent-access" type="checkbox"> Enable local MCP</label>
+      </div>
+      <p id="agent-note">An MCP client can propose small changes for you to audition.</p>
+      <button id="copy-mcp" type="button" hidden>Copy MCP configuration</button>
+      <div id="proposal" hidden>
+        <p id="rationale"></p>
+        <div class="buttons">
+          <button id="approve" class="primary" type="button">Preview change</button>
+          <button id="dismiss" type="button">Dismiss</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel audition">
+      <div class="panel-heading">
+        <h2>Blind listening</h2>
+        <button id="audition-export" type="button">Export results</button>
+      </div>
+      <div class="audition-body">
+        <label class="audition-file">Local audio
+          <input id="audition-file" type="file" accept="audio/*,.wav,.flac,.mp3,.m4a,.ogg,.aiff">
+        </label>
+        <p id="audition-info" role="status">Compare your saved reference with a manual edit or approved agent preview.</p>
+        <div id="audition-setup" hidden>
+          <p id="audition-clip"></p>
+          <div class="audition-row">
+            <label>Start at <input id="audition-start-at" type="number" min="0" step="0.1" required> s</label>
+            <label class="toggle"><input id="audition-shams" type="checkbox"> Include occasional identical pairs</label>
+            <button id="audition-start" class="primary" type="button">Start blind trial</button>
+          </div>
+        </div>
+        <div id="audition-controls" hidden>
+          <div class="audition-row">
+            <button id="audition-play" class="primary" type="button">Play</button>
+            <button id="audition-rewind" type="button">Rewind</button>
+            <div class="buttons" role="group" aria-label="Compare samples">
+              <button id="audition-a" type="button" aria-pressed="true">A</button>
+              <button id="audition-b" type="button" aria-pressed="false">B</button>
+            </div>
+            <progress id="audition-progress" max="1" value="0" aria-label="Clip playback position"></progress>
+            <label class="audition-volume">Playback level
+              <input id="audition-volume" type="range" min="-36" max="0" value="-18">
+              <output id="audition-level" for="audition-volume">-18 dB</output>
+            </label>
+          </div>
+          <form id="audition-vote" class="audition-row">
+            <label>Preferred sound
+              <select id="audition-choice" required>
+                <option value="">Choose</option><option value="A">A</option><option value="B">B</option><option value="neither">Neither</option>
+              </select>
+            </label>
+            <label>More comfortable
+              <select id="audition-comfort">
+                <option value="unsure">Unsure</option><option value="A">A</option><option value="B">B</option><option value="same">Same</option>
+              </select>
+            </label>
+            <button id="audition-record" class="primary">Save result</button>
+            <button id="audition-cancel" type="button">Cancel trial</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="renderer.js"></script>
+</body>
+</html>
