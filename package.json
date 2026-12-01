@@ -2,6 +2,7 @@
   "name": "resonance",
   "productName": "Resonance",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "build/desktop/main.js",

@@ -333,6 +333,31 @@ struct Program: Decodable {
     let sections: [Section]
     let gain: Double
     let sampleRate: Double
+    let space: Space?
+    let fadeMs: Double?
+}
+
+struct Space: Decodable {
+    struct Reflection: Decodable {
+        let frames: UInt32
+        let feedback: Double
+
+        var native: ResonanceReflection { ResonanceReflection(frames: frames, feedback: feedback) }
+    }
+
+    let wet: Double
+    let damping: Double
+    let diffusionLeft: UInt32
+    let diffusionRight: UInt32
+    let reflections: [Reflection]
+
+    func native() throws -> ResonanceSpace {
+        guard reflections.count == 4 else { throw AudioFailure("Invalid Space reflections.") }
+        return ResonanceSpace(wet: wet, damping: damping, diffusion_left: diffusionLeft,
+                              diffusion_right: diffusionRight,
+                              reflections: (reflections[0].native, reflections[1].native,
+                                            reflections[2].native, reflections[3].native))
+    }
 }
 
 struct Request: Decodable {
@@ -426,11 +451,24 @@ final class Route {
         guard program.sampleRate.isFinite, abs(program.sampleRate - output.sampleRate) < 0.5 else {
             throw AudioFailure("The output sample rate changed. Restart the audio route.")
         }
-        let sections = program.sections.map(\.native)
-        let accepted = sections.withUnsafeBufferPointer {
-            resonance_configure(dsp, $0.baseAddress, $0.count, program.gain, immediate)
+        var fadeFrames: UInt32 = 0
+        if let fadeMs = program.fadeMs {
+            guard fadeMs.isFinite, fadeMs >= 0, fadeMs <= 10_000 else {
+                throw AudioFailure("Invalid audio transition duration.")
+            }
+            fadeFrames = UInt32(output.sampleRate * fadeMs / 1_000.0)
         }
-        guard accepted else { throw AudioFailure("EQ update rejected. Check the filter settings and retry.") }
+        let sections = program.sections.map(\.native)
+        let space = try program.space?.native()
+        let accepted = sections.withUnsafeBufferPointer { sections in
+            if let space {
+                return withUnsafePointer(to: space) {
+                    resonance_configure_fade(dsp, sections.baseAddress, sections.count, program.gain, $0, fadeFrames, immediate)
+                }
+            }
+            return resonance_configure_fade(dsp, sections.baseAddress, sections.count, program.gain, nil, fadeFrames, immediate)
+        }
+        guard accepted else { throw AudioFailure("Audio update rejected. Check the filter and Space settings.") }
     }
 
     func analysis() -> [String: Any] {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:; img-src 'self' data:;">
   <title>Resonance</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -11,19 +11,49 @@
   <main>
     <header class="masthead">
       <div class="identity">
-        <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <img class="mark" src="resonance.png" width="48" height="48" alt="">
         <h1>Resonance</h1>
       </div>
       <div class="route-controls">
-        <span id="route-state" class="status">Starting</span>
-        <button id="route-action" type="button" class="primary" disabled>Enable EQ</button>
+        <span id="route-state" class="status" role="status">Starting</span>
+        <button id="route-action" type="button" class="primary" disabled>Enable processing</button>
+        <button id="chat-toggle" class="chat-launcher" type="button" aria-label="Open chat" title="Open chat" aria-expanded="false" aria-controls="chat-drawer">
+          <span class="chat-launcher-icon" aria-hidden="true"><span></span></span>
+        </button>
       </div>
     </header>
+    <nav class="app-nav" aria-label="Resonance pages">
+      <button type="button" data-page="audio" aria-current="page">Audio</button>
+      <button type="button" data-page="settings">Settings</button>
+    </nav>
+    <div id="audio-workspace" class="audio-workspace">
+    <div id="audio-page">
     <p id="notice" class="notice" role="status" hidden></p>
 
-    <section class="selectors" aria-label="Playback setup">
-      <label>Output <select id="output"></select></label>
-      <label>Reference preset <select id="preset"></select></label>
+    <section class="panel playback" aria-label="Playback setup">
+      <section id="now-playing" class="now-playing" aria-labelledby="now-playing-title" hidden>
+        <h2 id="now-playing-title" class="field-label">Now playing</h2>
+        <p id="spotify-status" class="spotify-status" role="status" hidden></p>
+        <div class="spotify-playback">
+          <button id="spotify-open" class="spotify-track" type="button" title="Open in Spotify" hidden>
+            <img id="spotify-icon" width="26" height="26" alt="" hidden>
+            <span class="spotify-details">
+              <strong id="spotify-title"></strong>
+              <span id="spotify-description"></span>
+            </span>
+            <span class="spotify-launch" aria-hidden="true">↗</span>
+          </button>
+          <div id="spotify-transport" class="spotify-transport" role="group" aria-label="Spotify playback" hidden>
+            <button id="spotify-previous" type="button" title="Previous track" aria-label="Previous track">⏮︎</button>
+            <button id="spotify-toggle" type="button" title="Play" aria-label="Play">▶︎</button>
+            <button id="spotify-next" type="button" title="Next track" aria-label="Next track">⏭︎</button>
+          </div>
+        </div>
+      </section>
+      <div class="selectors">
+        <label>Output <select id="output"></select></label>
+        <label>Reference preset <select id="preset"></select></label>
+      </div>
     </section>
 
     <section class="panel signal-panel" aria-labelledby="signal-title">
@@ -31,13 +61,16 @@
         <h2 id="signal-title">Frequency spectrum</h2>
         <div class="buttons">
           <span id="signal-mode" class="signal-mode">Idle</span>
-          <label class="toggle"><input id="bypass" type="checkbox"> Bypass EQ</label>
+          <label class="toggle"><input id="bypass" type="checkbox"> Bypass processing</label>
         </div>
       </div>
       <canvas id="spectrum" role="img" tabindex="0"
-        aria-label="Live output spectrum and EQ filter gain by frequency. Use arrow keys to inspect boosts, cuts, and differences from the reference preset."></canvas>
+        aria-label="Mirrored live output spectrum and EQ filter gain by frequency. Use arrow keys to inspect boosts, cuts, and differences from the reference preset."></canvas>
       <div class="response-footer">
-        <div class="legend"><span>Output</span><span>Boost</span><span>Cut</span><span>Preset</span></div>
+        <div class="legend" role="group" aria-label="Plot legend">
+          <span class="frequency-scale" title="Logarithmic frequency scale in hertz">Log Hz</span><span class="spectrum-key">Output</span>
+          <span class="boost-key">Boost</span><span class="cut-key">Cut</span><span class="reference-key">Reference</span>
+        </div>
         <output id="curve-readout" hidden></output>
         <div class="metrics">
           <span>Preamp <strong id="effective-preamp">—</strong></span>
@@ -55,66 +88,231 @@
         </div>
         <span class="meter-unit">Peak dBFS</span>
       </div>
+      <section id="active-preview" aria-labelledby="preview-title" hidden>
+        <div class="preview-toolbar">
+          <div class="preview-heading">
+            <h3 id="preview-title">AI tuning</h3>
+            <span id="preview-status" role="status" hidden></span>
+          </div>
+          <fieldset class="preview-comparison">
+            <legend class="sr-only">Compare audio</legend>
+            <label><input id="preview-working" type="radio" name="comparison"><span>Working audio</span></label>
+            <label><input id="preview-enabled" type="radio" name="comparison"><span>AI preview</span></label>
+          </fieldset>
+          <label class="toggle"><input id="preview-match-loudness" type="checkbox" checked> Match loudness</label>
+          <div class="buttons preview-actions">
+            <button id="save-preview" type="button">Save preview</button>
+            <button id="end-preview" type="button">End preview</button>
+          </div>
+        </div>
+        <p id="preview-rationale"></p>
+        <p id="preview-space" hidden></p>
+        <ul id="preview-bands" aria-label="Preview filter bands"></ul>
+      </section>
     </section>
 
-    <section class="panel editor">
-      <div class="panel-heading">
-        <h2>Equalizer</h2>
+    <section id="dynamic-panel" class="panel dynamic-panel" aria-labelledby="dynamic-title" data-phase="off">
+      <div class="dynamic-header">
+        <div class="dynamic-heading">
+          <span class="dynamic-dot" aria-hidden="true"></span>
+          <div class="dynamic-text">
+            <div class="dynamic-title-row">
+              <h2 id="dynamic-title">Dynamic AI EQ</h2>
+              <span id="dynamic-cost" class="cost-pill" title="Session Dynamic AI EQ API cost">$0.00 · 0 calls</span>
+            </div>
+            <p id="dynamic-status" class="dynamic-status" role="status">Watches the live spectrum locally and triggers the LLM only on musical changes.</p>
+          </div>
+        </div>
+        <div class="dynamic-controls">
+          <label class="toggle"><input id="dynamic-enabled" type="checkbox"> Auto-detect</label>
+          <select id="dynamic-sensitivity" aria-label="Change detection sensitivity">
+            <option value="sensitive">Sensitive (10s min)</option>
+            <option value="balanced" selected>Balanced (15s min)</option>
+            <option value="subtle">Subtle (25s min)</option>
+          </select>
+          <select id="dynamic-fade" aria-label="Feather crossfade duration">
+            <option value="1500">1.5s feather</option>
+            <option value="2800" selected>2.8s feather</option>
+            <option value="4500">4.5s feather</option>
+          </select>
+          <button id="dynamic-step" type="button">Adapt now</button>
+        </div>
+      </div>
+      <div id="dynamic-pipeline-wrap" class="dynamic-pipeline-wrap" aria-hidden="true">
+        <div class="dynamic-pipeline-inner">
+          <div class="dynamic-pipeline">
+            <div class="pipeline-node pipeline-signature">
+              <div class="pipeline-node-top">
+                <span class="pipeline-label">Pre-EQ Signature</span>
+                <span id="dynamic-trend" class="pipeline-pill">Waiting</span>
+              </div>
+              <div id="dynamic-sig-bars" class="sig-bars" aria-label="Live 8-band pre-EQ spectral signature">
+                <div class="sig-bar" data-band="subBass"><span><i></i></span><small>Sub</small></div>
+                <div class="sig-bar" data-band="midBass"><span><i></i></span><small>Bass</small></div>
+                <div class="sig-bar" data-band="lowMids"><span><i></i></span><small>Lo</small></div>
+                <div class="sig-bar" data-band="mids"><span><i></i></span><small>Mid</small></div>
+                <div class="sig-bar" data-band="upperMids"><span><i></i></span><small>Up</small></div>
+                <div class="sig-bar" data-band="presence"><span><i></i></span><small>Pres</small></div>
+                <div class="sig-bar" data-band="brilliance"><span><i></i></span><small>Bril</small></div>
+                <div class="sig-bar" data-band="air"><span><i></i></span><small>Air</small></div>
+              </div>
+              <div id="dynamic-sig-metrics" class="sig-metrics">Tilt — · Crest —</div>
+            </div>
+            <div class="pipeline-conduit conduit-to-llm" aria-hidden="true">
+              <span class="conduit-track"></span>
+              <span class="conduit-packet p1"></span>
+              <span class="conduit-packet p2"></span>
+              <span class="conduit-packet p3"></span>
+            </div>
+            <div class="pipeline-node pipeline-llm">
+              <div class="pipeline-llm-head">
+                <span class="pipeline-llm-waves" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <span class="pipeline-label">AI Model</span>
+              </div>
+              <strong id="dynamic-llm-model" class="pipeline-value">LLM</strong>
+              <span id="dynamic-llm-state" class="pipeline-sub">Standby</span>
+            </div>
+            <div class="pipeline-conduit conduit-to-eq" aria-hidden="true">
+              <span class="conduit-track"></span>
+              <span class="conduit-packet p1"></span>
+              <span class="conduit-packet p2"></span>
+              <span class="conduit-packet p3"></span>
+            </div>
+            <div class="pipeline-node pipeline-eq">
+              <div class="pipeline-node-top">
+                <span class="pipeline-label">Feathered EQ</span>
+              </div>
+              <strong id="dynamic-eq-detail" class="pipeline-value">Ready</strong>
+              <span id="dynamic-eq-sub" class="pipeline-sub">2.8s S-curve</span>
+            </div>
+          </div>
+          <div class="dynamic-progress-track" aria-hidden="true">
+            <div id="dynamic-progress-fill" class="dynamic-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel space-panel" aria-labelledby="space-title">
+      <div class="space-heading">
+        <h2 id="space-title">Space</h2>
+        <span id="space-preview-label" class="field-label" hidden>AI preview</span>
+      </div>
+      <label class="field-label" for="space-room">Room <select id="space-room"></select></label>
+      <div class="space-amount">
+        <label class="field-label" for="space-amount">Amount</label>
+        <input id="space-amount" type="range" min="0" max="100" value="0" disabled>
+        <output id="space-value" for="space-amount">0%</output>
+      </div>
+    </section>
+
+    <section id="equalizer" class="panel editor" aria-labelledby="equalizer-title" data-collapsed="true">
+      <div class="panel-heading editor-heading">
+        <button id="equalizer-toggle" class="editor-toggle" type="button" aria-expanded="false" aria-controls="equalizer-body">
+          <span class="editor-chevron" aria-hidden="true"></span>
+          <h2 id="equalizer-title">Equalizer</h2>
+          <span id="equalizer-summary" class="editor-badge">Flat</span>
+        </button>
         <div class="buttons">
           <button id="undo" type="button">Undo</button>
           <button id="restore" type="button">Restore reference</button>
           <button id="add-band" type="button">Add band</button>
         </div>
       </div>
-      <div class="band-table">
-        <table>
-          <thead><tr><th scope="col">On</th><th scope="col">Filter</th><th scope="col">Frequency · Hz</th><th scope="col">Gain · dB</th><th scope="col">Q</th><th scope="col">Channel</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
-          <tbody id="bands"></tbody>
-        </table>
-      </div>
-      <p id="empty" hidden>Flat response. Add a band to start tuning.</p>
-      <div class="editor-footer">
-        <label>Requested preamp <input id="preamp" type="number" min="-36" max="0" step="0.1"> dB</label>
-        <div class="buttons">
-          <button id="import" type="button">Import</button>
-          <button id="export" type="button">Export</button>
-          <button id="save" class="primary" type="button">Save preset</button>
+      <div id="equalizer-body" class="editor-collapse" inert>
+        <div id="equalizer-content" class="editor-collapse-inner">
+          <div id="band-workspace" class="band-workspace" hidden>
+            <div class="band-table">
+              <table aria-label="EQ bands">
+                <thead>
+                  <tr>
+                    <th scope="col">On</th><th scope="col">Filter</th><th scope="col">Frequency</th>
+                    <th scope="col">Gain</th><th scope="col">Q</th><th scope="col">Channel</th>
+                  </tr>
+                </thead>
+                <tbody id="bands"></tbody>
+              </table>
+            </div>
+            <section class="band-inspector" aria-labelledby="band-title">
+              <h3 id="band-title">Band 1</h3>
+              <div class="band-fields">
+                <label for="band-filter">Filter
+                  <select id="band-filter"></select>
+                </label>
+                <label for="band-channel">Channel
+                  <select id="band-channel"></select>
+                </label>
+                <label for="band-frequency">Frequency
+                  <span class="band-value"><input id="band-frequency" type="number" min="20" max="20000" step="1"><span>Hz</span></span>
+                </label>
+                <label for="band-gain">Gain
+                  <span class="band-value"><input id="band-gain" type="number" min="-18" max="12" step="0.1"><span>dB</span></span>
+                </label>
+                <label for="band-q">Q
+                  <input id="band-q" type="number" min="0.3" max="6" step="0.01">
+                </label>
+                <button id="remove-band" type="button">Remove band</button>
+              </div>
+            </section>
+          </div>
+          <p id="empty" hidden>Flat response. Add a band to start tuning.</p>
+          <div class="editor-footer">
+            <label>Requested preamp <input id="preamp" type="number" min="-36" max="0" step="0.1"> dB</label>
+            <div class="buttons">
+              <button id="import-signature" type="button" title="Import a Squiglink or AutoEQ frequency-response measurement (.txt or .csv) for this headphone">Import FR</button>
+              <button id="import" type="button">Import</button>
+              <button id="export" type="button">Export</button>
+              <button id="save" class="primary" type="button">Save preset</button>
+            </div>
+          </div>
+          <form id="save-form" hidden>
+            <label for="preset-name">Preset name</label>
+            <input id="preset-name" maxlength="100" required>
+            <button type="submit" class="primary">Save</button>
+            <button id="cancel-save" type="button">Cancel</button>
+          </form>
         </div>
       </div>
-      <form id="save-form" hidden>
-        <label for="preset-name">Preset name</label>
-        <input id="preset-name" maxlength="100" required>
-        <button type="submit" class="primary">Save</button>
-        <button id="cancel-save" type="button">Cancel</button>
-      </form>
     </section>
 
-    <section class="panel agent">
-      <div class="panel-heading">
-        <h2>Agent control</h2>
-        <label class="toggle"><input id="agent-access" type="checkbox"> Enable local MCP</label>
-      </div>
-      <p id="agent-note">An MCP client can propose small changes for you to audition.</p>
-      <button id="copy-mcp" type="button" hidden>Copy MCP configuration</button>
-      <div id="proposal" hidden>
-        <p id="rationale"></p>
-        <div class="buttons">
-          <button id="approve" class="primary" type="button">Preview change</button>
-          <button id="dismiss" type="button">Dismiss</button>
+    <details id="connections" class="panel utility agent">
+      <summary class="utility-summary">Connections</summary>
+      <div class="utility-body">
+        <div class="connection-controls">
+          <label id="spotify-settings" class="toggle" hidden><input id="spotify-access" type="checkbox"> Show Spotify</label>
+          <label class="toggle"><input id="agent-access" type="checkbox"> Enable local MCP</label>
+          <button id="copy-mcp" type="button" hidden>Copy MCP configuration</button>
+          <span id="connection-feedback" role="status" hidden></span>
         </div>
+        <p id="agent-note" hidden>Local MCP is unavailable in this session.</p>
+        <form id="mcp-song-form" hidden>
+          <div id="mcp-spotify" hidden>
+            <label class="toggle"><input id="mcp-spotify-sharing" type="checkbox" disabled> Share Spotify now playing</label>
+            <span id="mcp-spotify-hint">Turn on Show Spotify to enable sharing.</span>
+          </div>
+          <div class="song-fields">
+            <label>Song title <input id="mcp-song-title" maxlength="200" required></label>
+            <label>Artist <input id="mcp-song-artist" maxlength="200"></label>
+            <div class="buttons">
+              <button type="submit">Share song</button>
+              <button id="mcp-song-clear" type="button" hidden>Clear shared song</button>
+            </div>
+          </div>
+          <p id="mcp-song-status" role="status"></p>
+        </form>
       </div>
-    </section>
+    </details>
 
-    <section class="panel audition">
-      <div class="panel-heading">
-        <h2>Blind listening</h2>
-        <button id="audition-export" type="button">Export results</button>
-      </div>
-      <div class="audition-body">
-        <label class="audition-file">Local audio
-          <input id="audition-file" type="file" accept="audio/*,.wav,.flac,.mp3,.m4a,.ogg,.aiff">
-        </label>
-        <p id="audition-info" role="status">Compare your saved reference with a manual edit or approved agent preview.</p>
+    <details id="blind-listening" class="panel utility audition">
+      <summary class="utility-summary">Blind listening</summary>
+      <div class="utility-body audition-body">
+        <div class="audition-toolbar">
+          <label class="audition-file">Local audio
+            <input id="audition-file" type="file" accept="audio/*,.wav,.flac,.mp3,.m4a,.ogg,.aiff">
+          </label>
+          <button id="audition-export" type="button">Export results</button>
+        </div>
+        <p id="audition-info" role="status">Compare your saved reference with a manual edit or AI preview.</p>
         <div id="audition-setup" hidden>
           <p id="audition-clip"></p>
           <div class="audition-row">
@@ -153,7 +351,106 @@
           </form>
         </div>
       </div>
+    </details>
+    </div>
+
+    <aside id="chat-drawer" class="panel chat-drawer" aria-labelledby="chat-title" inert>
+      <div class="panel-heading chat-heading">
+        <div class="chat-identity">
+          <span class="chat-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <div class="chat-heading-text">
+            <div class="chat-title-row">
+              <h2 id="chat-title" tabindex="-1">Listening assistant</h2>
+              <span id="chat-cost" class="cost-pill" hidden></span>
+            </div>
+            <p id="chat-model-label" class="field-label"></p>
+            <button type="button" id="chat-settings" data-page="settings">Configure chat</button>
+          </div>
+        </div>
+        <div class="buttons chat-tools">
+          <button type="button" id="chat-new" class="chat-icon-button" aria-label="New chat" title="New chat"><span class="chat-new-icon" aria-hidden="true">+</span></button>
+          <button type="button" id="chat-close" class="chat-icon-button" aria-label="Close chat" title="Close chat"><span aria-hidden="true">×</span></button>
+        </div>
+      </div>
+      <div id="chat-log" class="chat-log" role="log" aria-label="Chat messages" aria-live="polite">
+        <div id="chat-empty" class="chat-empty">
+          <p>What would you like to hear?</p>
+          <div class="chat-starters">
+            <button type="button" data-prompt="Research the current song, then suggest EQ and Space changes with sources.">Tune the current song <span aria-hidden="true">↗</span></button>
+            <button type="button" data-prompt="Preview a concert hall sound with clear vocals.">Try a concert hall <span aria-hidden="true">↗</span></button>
+            <button type="button" data-prompt="Find and play on Spotify: ">Find a song <span aria-hidden="true">↗</span></button>
+          </div>
+        </div>
+      </div>
+      <div id="chat-feedback-slot" class="chat-feedback-slot" hidden></div>
+      <p id="chat-progress" class="chat-status" role="status" hidden></p>
+      <form id="chat-form" class="chat-composer">
+        <label for="chat-message" class="sr-only">Message</label>
+        <textarea id="chat-message" maxlength="8000" rows="3" placeholder="Ask about your sound or what to play…" title="Enter to send. Shift+Enter for a new line." required></textarea>
+        <div class="chat-composer-footer">
+          <div class="buttons chat-options">
+            <label class="toggle"><input id="chat-web" type="checkbox" checked> Web search</label>
+            <label class="toggle"><input id="chat-now-playing" type="checkbox" checked> Include Now Playing</label>
+          </div>
+          <button id="chat-stop" type="button" hidden>Stop</button>
+          <button id="chat-send" class="primary chat-send" type="submit" disabled>Send <span aria-hidden="true">↑</span></button>
+        </div>
+      </form>
+    </aside>
+    </div>
+
+    <section id="settings-page" class="settings-page" aria-labelledby="settings-title" hidden>
+      <div class="panel-heading settings-heading"><h2 id="settings-title" tabindex="-1">Settings</h2></div>
+      <div class="settings-grid">
+        <form id="chat-account-form" class="panel settings-card">
+          <h3>Provider and model</h3>
+          <label for="chat-provider">Provider</label>
+          <select id="chat-provider"><option value="openai">OpenAI</option><option value="claude">Claude</option></select>
+          <label for="chat-key">API key</label>
+          <input id="chat-key" type="password" maxlength="1024" autocomplete="off" spellcheck="false" placeholder="Enter an API key">
+          <label for="chat-model">Model</label>
+          <select id="chat-model" disabled><option>Connect a provider to load models</option></select>
+          <div class="buttons settings-actions">
+            <button class="primary" type="submit">Save settings</button>
+            <button id="chat-refresh-models" type="button" disabled>Refresh models</button>
+            <button id="chat-remove-key" type="button" disabled>Remove key</button>
+          </div>
+          <p class="settings-note">Keys are protected by your system credential store. Chat sends messages and enabled context to the selected provider.</p>
+          <p id="chat-account-status" class="settings-status" role="status"></p>
+        </form>
+        <form id="chat-memory-form" class="panel settings-card">
+          <h3>Listening memory</h3>
+          <p class="settings-note">Saved preferences help the assistant personalize future replies. Ask it to remember something, or edit the notes here.</p>
+          <label for="chat-memory" class="sr-only">Listening preferences</label>
+          <textarea id="chat-memory" rows="9" maxlength="4000" placeholder="I prefer warm bass and a little room ambience."></textarea>
+          <div class="buttons settings-actions">
+            <button class="primary" type="submit">Save memory</button>
+            <button id="chat-clear-memory" type="button">Clear memory</button>
+          </div>
+          <p id="chat-memory-status" class="settings-status" role="status"></p>
+          <div class="liked-history" id="liked-history" hidden>
+            <div class="liked-heading">
+              <h3>Liked tunings</h3>
+              <button id="chat-clear-liked" type="button">Clear history</button>
+            </div>
+            <div id="liked-tunings"></div>
+          </div>
+        </form>
+      </div>
     </section>
+    <div id="audio-feedback-slot">
+      <section id="tuning-feedback" class="panel tuning-feedback" aria-labelledby="tuning-feedback-title" hidden>
+        <h2 id="tuning-feedback-title">How does this tuning sound?</h2>
+        <p id="tuning-feedback-song" class="field-label"></p>
+        <div class="buttons">
+          <button id="tuning-like" class="primary" type="button">I like it</button>
+          <button id="tuning-skip" type="button">Skip</button>
+        </div>
+        <p id="tuning-feedback-status" class="settings-status" role="status"></p>
+      </section>
+      <output id="tuning-confirmation" class="tuning-feedback tuning-confirmation" role="status" hidden>Saved to listening memory</output>
+    </div>
+    <span id="tuning-feedback-announcement" class="sr-only" aria-live="polite"></span>
   </main>
   <script type="module" src="renderer.js"></script>
 </body>

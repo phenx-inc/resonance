@@ -21,6 +21,8 @@ export interface AudioInventory {
 export interface AudioStatus {
   mode: "off" | "probe" | "ready" | "active";
   clippedFrames?: number;
+  blocks?: number;
+  signalBlocks?: number;
 }
 
 export class AudioCheckInterrupted extends Error {}

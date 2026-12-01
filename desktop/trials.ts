@@ -76,8 +76,9 @@ export class TrialBook {
     const baseline = compile(reference, auditionRate).program;
     const candidate = compile(working, auditionRate, false, delta).program;
     // Level matching removes preamp-only differences, so these would be ordinary trials with no contrast.
-    if (JSON.stringify(baseline.sections) === JSON.stringify(candidate.sections)) {
-      throw new Error("Edit an EQ band or approve an agent preview to create a comparison.");
+    if (JSON.stringify(baseline.sections) === JSON.stringify(candidate.sections) &&
+        JSON.stringify(baseline.space) === JSON.stringify(candidate.space)) {
+      throw new Error("Edit an EQ band, change Space, or apply an AI preview to create a comparison.");
     }
     const sham = clip.includeShams && randomInt(5) === 0;
     const order: PendingTrial["order"] = sham ? ["reference", "reference"] :

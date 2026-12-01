@@ -6,12 +6,15 @@
 
 enum { QUEUE_SIZE = 8 };
 enum { ANALYSIS_IDLE, ANALYSIS_COLLECTING, ANALYSIS_READY };
+enum { REFLECTION_COUNT = 4, MAX_REFLECTION_FRAMES = 20480, MAX_DIFFUSION_FRAMES = 4352 };
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "Audio-thread atomics must be lock-free");
 
 typedef struct {
     ResonanceSection filters[RESONANCE_MAX_FILTERS];
     size_t count;
     double gain;
+    ResonanceSpace space;
+    uint32_t fade_frames;
 } Program;
 
 typedef struct {
@@ -19,8 +22,21 @@ typedef struct {
 } Delay;
 
 typedef struct {
+    uint32_t position, filled;
+} Ring;
+
+typedef struct {
+    Ring diffusion[2];
+    Ring reflections[REFLECTION_COUNT];
+    double damped[REFLECTION_COUNT];
+} SpaceState;
+
+typedef struct {
     Program program;
     Delay delays[2][RESONANCE_MAX_FILTERS];
+    SpaceState room;
+    float diffuser[2][MAX_DIFFUSION_FRAMES];
+    float reflections[REFLECTION_COUNT][MAX_REFLECTION_FRAMES];
 } Chain;
 
 struct ResonanceDSP {
@@ -28,7 +44,7 @@ struct ResonanceDSP {
     atomic_uint write_index, read_index;
     atomic_uint blocks, invalid_blocks, signal_blocks, clipped_frames;
     Chain chains[2];
-    uint32_t active, fade_frames, fade_position;
+    uint32_t active, fade_frames, active_fade_frames, fade_position;
     bool fading;
     atomic_uint analysis_state;
     uint32_t analysis_frames;
@@ -47,6 +63,7 @@ ResonanceDSP *resonance_create(uint32_t fade_frames) {
         atomic_init(&dsp->analysis_state, ANALYSIS_IDLE);
         dsp->chains[0].program.gain = 1;
         dsp->fade_frames = fade_frames ? fade_frames : 1;
+        dsp->active_fade_frames = dsp->fade_frames;
     }
     return dsp;
 }
@@ -55,8 +72,9 @@ void resonance_destroy(ResonanceDSP *dsp) {
     free(dsp);
 }
 
-bool resonance_configure(ResonanceDSP *dsp, const ResonanceSection *sections,
-                         size_t count, double gain, bool immediate) {
+bool resonance_configure_fade(ResonanceDSP *dsp, const ResonanceSection *sections,
+                              size_t count, double gain, const ResonanceSpace *space,
+                              uint32_t fade_frames, bool immediate) {
     if (count > RESONANCE_MAX_FILTERS || !isfinite(gain) || gain <= 0 || gain > 1) {
         return false;
     }
@@ -69,7 +87,18 @@ bool resonance_configure(ResonanceDSP *dsp, const ResonanceSection *sections,
             return false;
         }
     }
-    Program program = { .count = count, .gain = gain };
+    Program program = { .count = count, .gain = gain, .fade_frames = fade_frames };
+    if (space) {
+        if (!(space->wet > 0 && space->wet <= .55 && space->damping > 0 && space->damping < 1) ||
+            space->diffusion_left == 0 || space->diffusion_left > MAX_DIFFUSION_FRAMES ||
+            space->diffusion_right == 0 || space->diffusion_right > MAX_DIFFUSION_FRAMES) return false;
+        for (unsigned i = 0; i < REFLECTION_COUNT; i++) {
+            ResonanceReflection reflection = space->reflections[i];
+            if (reflection.frames == 0 || reflection.frames > MAX_REFLECTION_FRAMES ||
+                !(reflection.feedback > 0 && reflection.feedback < 1)) return false;
+        }
+        program.space = *space;
+    }
     if (count) memcpy(program.filters, sections, count * sizeof(*sections));
 
     /* Immediate mode is only used before the callback starts. */
@@ -85,6 +114,11 @@ bool resonance_configure(ResonanceDSP *dsp, const ResonanceSection *sections,
     return true;
 }
 
+bool resonance_configure(ResonanceDSP *dsp, const ResonanceSection *sections,
+                         size_t count, double gain, const ResonanceSpace *space, bool immediate) {
+    return resonance_configure_fade(dsp, sections, count, gain, space, 0, immediate);
+}
+
 static void begin_transition(ResonanceDSP *dsp) {
     unsigned read = atomic_load_explicit(&dsp->read_index, memory_order_relaxed);
     unsigned write = atomic_load_explicit(&dsp->write_index, memory_order_acquire);
@@ -93,6 +127,8 @@ static void begin_transition(ResonanceDSP *dsp) {
     Chain *next = &dsp->chains[1 - dsp->active];
     next->program = dsp->queue[(write - 1) % QUEUE_SIZE];
     memset(next->delays, 0, sizeof(next->delays));
+    memset(&next->room, 0, sizeof(next->room));
+    dsp->active_fade_frames = next->program.fade_frames ? next->program.fade_frames : dsp->fade_frames;
     dsp->fade_position = 0;
     dsp->fading = true;
     atomic_store_explicit(&dsp->read_index, write, memory_order_release);
@@ -114,6 +150,51 @@ static double filter(Chain *chain, double sample, unsigned channel) {
         sample = output;
     }
     return sample;
+}
+
+static double ring_read(const Ring *ring, const float *samples, uint32_t frames) {
+    return ring->filled == frames ? samples[ring->position] : 0;
+}
+
+static void ring_write(Ring *ring, float *samples, uint32_t frames, double value) {
+    samples[ring->position] = (float)flush_denormal(value);
+    if (++ring->position == frames) ring->position = 0;
+    if (ring->filled < frames) ring->filled++;
+}
+
+static double diffuse(Ring *ring, float *samples, uint32_t frames, double input) {
+    const double gain = .55;
+    double output = ring_read(ring, samples, frames) - gain * input;
+    ring_write(ring, samples, frames, input + gain * output);
+    return output;
+}
+
+static void process_space(Chain *chain, double *left, double *right) {
+    const ResonanceSpace *space = &chain->program.space;
+    if (space->wet == 0) return;
+
+    SpaceState *room = &chain->room;
+    double delayed[REFLECTION_COUNT];
+    for (unsigned i = 0; i < REFLECTION_COUNT; i++) {
+        delayed[i] = ring_read(&room->reflections[i], chain->reflections[i], space->reflections[i].frames);
+        room->damped[i] = flush_denormal(delayed[i] + space->damping * (room->damped[i] - delayed[i]));
+    }
+
+    /* Four delay lines with an orthogonal Hadamard feedback matrix and stereo input/output. */
+    const double *d = room->damped;
+    double sum = d[0] + d[1], diff = d[0] - d[1];
+    double other_sum = d[2] + d[3], other_diff = d[2] - d[3];
+    double l = diffuse(&room->diffusion[0], chain->diffuser[0], space->diffusion_left, *left);
+    double r = diffuse(&room->diffusion[1], chain->diffuser[1], space->diffusion_right, *right);
+    double feedback[] = { sum + other_sum, diff + other_diff, sum - other_sum, diff - other_diff };
+    double input[] = { l + r, l - r, r - l, -l - r };
+    for (unsigned i = 0; i < REFLECTION_COUNT; i++) {
+        ResonanceReflection reflection = space->reflections[i];
+        double value = .5 * (input[i] + feedback[i] * reflection.feedback);
+        ring_write(&room->reflections[i], chain->reflections[i], reflection.frames, value);
+    }
+    *left += .5 * space->wet * (delayed[0] + delayed[1] - delayed[2] - delayed[3]);
+    *right += .5 * space->wet * (delayed[0] - delayed[1] + delayed[2] - delayed[3]);
 }
 
 static float output_sample(double sample) {
@@ -138,12 +219,17 @@ void resonance_process(ResonanceDSP *dsp, ResonanceStereoBuffer b, bool probe) {
         Chain *active = &dsp->chains[dsp->active];
         double value_left = filter(active, left, 0);
         double value_right = filter(active, right, 1);
+        process_space(active, &value_left, &value_right);
         if (dsp->fading) {
             Chain *next = &dsp->chains[1 - dsp->active];
-            double weight = (double)dsp->fade_position / dsp->fade_frames;
-            value_left += (filter(next, left, 0) - value_left) * weight;
-            value_right += (filter(next, right, 1) - value_right) * weight;
-            if (++dsp->fade_position >= dsp->fade_frames) {
+            double progress = (double)dsp->fade_position / dsp->active_fade_frames;
+            double weight = 0.5 - 0.5 * cos(3.14159265358979323846 * progress);
+            double next_left = filter(next, left, 0);
+            double next_right = filter(next, right, 1);
+            process_space(next, &next_left, &next_right);
+            value_left += (next_left - value_left) * weight;
+            value_right += (next_right - value_right) * weight;
+            if (++dsp->fade_position >= dsp->active_fade_frames) {
                 dsp->active = 1 - dsp->active;
                 dsp->fading = false;
             }

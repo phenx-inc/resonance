@@ -1,49 +1,170 @@
-# Resonance
+<p align="center">
+  <img src="desktop/static/resonance.png" width="96" height="96" alt="Resonance icon" />
+</p>
 
-Resonance is an Electron desktop EQ editor with a native macOS system audio backend. The first build covers stereo parametric EQ, saved headphone references, and bounded tuning previews from a local MCP client.
+<h1 align="center">Resonance</h1>
 
-## Run
+<p align="center">
+  <strong>System-wide parametric EQ, room reverb, and event-driven AI audio tuning for macOS.</strong>
+</p>
 
-On macOS 14.2 or newer, install Node.js 22.12 or newer and Xcode or Swift 6 command-line tools. Run these commands from the project directory.
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-14.2%2B-111824?style=flat-square&logo=apple&logoColor=3ef2c8" alt="macOS 14.2+" />
+  <img src="https://img.shields.io/badge/Node.js-22.12%2B-111824?style=flat-square&logo=nodedotjs&logoColor=3ef2c8" alt="Node.js 22.12+" />
+  <img src="https://img.shields.io/badge/Swift-6.0-111824?style=flat-square&logo=swift&logoColor=a78bfa" alt="Swift 6" />
+  <img src="https://img.shields.io/badge/License-MIT-111824?style=flat-square&color=3ef2c8" alt="MIT License" />
+</p>
 
-```sh
+<p align="center">
+  <img src="docs/screenshots/hero-dynamic-eq.png" alt="Resonance live frequency spectrum, feathered EQ transition animation, and Dynamic AI EQ pipeline" width="100%" />
+</p>
+
+---
+
+## Overview
+
+Resonance combines a native Core Audio system tap and lock-free C DSP engine with an Electron studio interface. It shapes all audio routed to your selected DAC or headphones with up to 24 stereo/per-channel biquad filters, FDN room reverb (**Space**), loudness-matched A/B previews, blind listening trials, and an optional AI listening assistant powered by your own OpenAI or Claude API key—plus a local MCP server for external clients.
+
+## Features
+
+- **Native macOS System-Wide Audio Engine** — Captures system output via a private Core Audio process tap (`Float32`, `Float64`, or 16/24/32-bit PCM at 32–384 kHz) with automatic preamp headroom (`≥ 1 dB`) and sample-accurate raised-cosine crossfades.
+- **24-Band Parametric EQ & Room Space** — Bell, low-shelf, and high-shelf filters (`-18` to `+12 dB`, Q `0.3–6`, stereo or per-channel L/R), paired with **Chamber** and **Grand Hall** 4-line Hadamard FDN room reverb.
+- **Live Spectrum & Morph Animations** — Mirrored 56-band FFT output analyzer overlaid with the EQ response curve, animated morph sweep, fading directional adjustment arrows, and peak/RMS stereo meters.
+- **Event-Driven Dynamic AI EQ** — Continuously monitors a rolling pre-EQ 8-band spectral signature locally (de-embedded from active EQ so it never oscillates), confirms sustained musical section changes or track transitions, feathers EQ moves smoothly (`1.5s / 2.8s / 4.5s` S-curve), and displays live token & USD cost tracking.
+- **Headphone Signatures & In-App Listening Assistant** — Built-in acoustic profiles (`Edition XS`, `Status Pro X`, `AirPods Pro 3`, `B&W Px8`), custom Squiglink / AutoEQ `.txt`/`.csv` frequency-response import (**Import FR**), full-preset visibility, loudness-matched live **Working audio vs. AI preview** comparison, optional web search with citations, and local preference memory.
+- **Blind Listening Trials** — Level-matched (`ITU-R BS.1770` K-weighted RMS) randomized A/B comparison on local audio clips with optional sham pairs and JSON export.
+- **Local MCP Server** — Exposes EQ reading, preset inspection, full/delta EQ proposals, and Space previews over stdio + owner-only Unix domain socket.
+
+---
+
+## Screenshots
+
+### AI Listening Assistant & Live Preview Comparison
+Compare presets against headphone measurements, audition loudness-matched full EQ curves or deltas, and track live session API cost.
+
+<p align="center">
+  <img src="docs/screenshots/assistant-chat.png" alt="Resonance Listening Assistant drawer beside the live frequency spectrum" width="100%" />
+</p>
+
+### Collapsible Parametric Equalizer & Band Inspector
+Keep the Equalizer collapsed for a focused workspace or expand it for full 24-band control, preset import/export, and custom Squiglink/AutoEQ frequency-response import.
+
+<p align="center">
+  <img src="docs/screenshots/equalizer-expanded.png" alt="Resonance expanded Equalizer band table and inspector" width="100%" />
+</p>
+
+---
+
+## Installation
+
+### Requirements
+
+- **macOS 14.2 or newer** (for system-wide Core Audio routing)
+- **Node.js 22.12 or newer**
+- **Xcode or Swift 6 Command Line Tools** (`xcode-select --install`)
+
+> Windows and Linux can run `npm start` to use the preset editor, chat tools, and blind listening trials, while system-wide audio routing is currently implemented for macOS.
+
+### Build and Run the macOS App
+
+```bash
+git clone https://github.com/phenx-inc/resonance.git
+cd resonance
 npm ci
 npm run bundle:mac
 open dist/Resonance.app
 ```
 
-The bundle is ad-hoc signed for local use. EQ starts automatically when Resonance opens and detects audio on the current output. Selecting a device in **Output** switches macOS playback and starts EQ for that device. Play a local file and allow system audio recording if macOS asks. **Disable EQ** releases the system tap for the current session so playback goes directly to the selected device.
+The app bundle is ad-hoc signed for local use.
 
-For macOS development with `npm start`, run `npm run build:audio` first to compile the native helper.
+1. **System Audio Recording permission:** On first launch, play audio and allow macOS **System Audio Recording** when prompted so Resonance can attach its private tap to the selected output device.
+2. **Select an output:** Choose your DAC or headphones under **Output**. Resonance switches macOS playback and starts routing automatically. Click **Disable processing** at any time to release the tap and play directly to the device.
 
-Use **Reference preset** to choose a headphone tuning or a flat starting point. **Frequency spectrum** overlays live output levels with the EQ response on a shared frequency axis. Teal marks boosted bands and coral marks cuts. Move the pointer or use the arrow keys to inspect filter gain and the difference from the saved preset. The chart shows preamp separately from filter gain.
+### Development Mode
 
-Use **Bypass EQ** to audition the unfiltered signal and **Restore reference** to revert the working curve. Presets are stored locally and can be imported or exported as Resonance JSON. The Status Pro X software preset approximates the onboard tuning and is intended for use with onboard EQ disabled.
+```bash
+npm ci
+npm run build:audio
+npm start
+```
 
-On Windows and Linux, `npm start` opens the preset editor and local listening tools. System audio routing is implemented for macOS. Windows and Linux audio backends require separate work.
+---
 
-## Agent previews
+## Configuration & Usage
 
-Turn on **Enable local MCP**, copy the configuration into a compatible MCP client, and keep Resonance running. The client needs Node.js on its executable path. `get_current_eq` returns a context revision. `propose_track_eq` validates filter-only adjustments, and `apply_eq` with mode `preview` asks the listener to accept a temporary preview in the app. `restore_reference` clears the working changes. Turning MCP off revokes access and ends the active agent preview.
+### In-App Listening Assistant & Dynamic AI EQ
 
-The app handles the audio locally. The MCP CLI receives EQ and output settings over an owner-only socket on macOS and Linux. It does not receive PCM, track metadata, system volume controls, or API credentials.
+1. Open **Settings**, choose **OpenAI** or **Claude**, enter your API key, and click **Save settings** to load available models.
+2. Select a model and save. API keys are encrypted locally using the macOS Keychain via Electron’s `safeStorage`.
+3. Click the floating chat button to open the **Listening assistant**, or enable **Auto-detect** in the **Dynamic AI EQ** panel:
+   - **Auto-detect** watches the live pre-EQ spectrum locally and only triggers the LLM on sustained musical shifts (configurable **Sensitive**, **Balanced**, or **Subtle** thresholds) or track/preset changes.
+   - Hover over the cost pill in **Dynamic AI EQ** or **Listening assistant** to inspect exact input, cached, and output token counts and estimated session USD cost.
+   - Click **Adapt now** for an immediate feathered adjustment, or **Save preview** to keep any contour you like as a preset.
 
-## Blind listening trials
+### Importing Custom Headphone Measurements
 
-Choose a reference preset. Edit an EQ band or approve an agent preview, then open **Blind listening** and select a local mono or stereo audio file up to five minutes and 128 MB. Pick a start time and run the trial. Playback goes to the system default output and stops any Resonance system-wide routing for the trial.
+Expand **Equalizer** and click **Import FR** to load any two-column frequency-response measurement file (`.txt` or `.csv` exported from Squiglink, AutoEQ, or REW). Resonance normalizes the curve to 1 kHz and shares its octave-band summary with the assistant for that headphone profile.
 
-The app renders up to 20 seconds of the same clip for both arms and switches between them on one playback clock. It randomizes the labels and matches their estimated loudness by attenuation using 48 kHz K-weighted RMS. **Include occasional identical pairs** makes roughly one in five trials compare the reference with itself. [ITU-R BS.1770 K-weighting coefficients](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I/en)
+### Local MCP Integration
 
-Play both samples and record your preference and optional comfort rating. Results include the EQ settings, clip offset, listening durations, and a local file fingerprint. **Export results** reveals the A/B assignments and writes the completed trials as JSON. The source audio and filenames stay out of the results file.
+Local MCP is enabled by default under **Connections**. Click **Copy MCP configuration** and paste it into your MCP client while Resonance is running. Available tools include:
 
-## Verify
+- `get_listening_context` — Shared song metadata, headphone signature, active reference, available presets with full curves, and recent blind trials.
+- `get_current_eq` / `get_output_device` / `list_presets` — Inspect active EQ, headroom, Space, and all presets with net curves.
+- `recommend_preset` — Preview an existing preset immediately.
+- `propose_track_eq` / `propose_full_eq` / `propose_space` — Stage delta EQ, full replacement EQ, or Space changes, applied via `apply_eq` in `preview` mode.
+- `cancel_preview` / `restore_reference` — Dismiss a preview or revert to the saved reference.
 
-```sh
+### Spotify Now Playing (Optional)
+
+On macOS, **Show Spotify** under **Connections** reads playback via macOS Automation (`osascript`). Allow the macOS Automation prompt if shown. You can also enter a song title and artist manually under **Connections** if you use another player.
+
+### Blind Listening Trials
+
+Select a reference preset, make an EQ/Space edit or apply an AI preview, then expand **Blind listening** and pick a local audio file (mono or stereo, up to 5 minutes / 128 MB). Resonance renders both arms offline, randomizes A/B labels, level-matches them via 48 kHz K-weighted RMS attenuation, and records your votes locally with JSON export.
+
+---
+
+## Architecture
+
+```text
+Sources/
+  ResonanceDSP/        Lock-free C11 biquad EQ, FDN Space reverb, raised-cosine crossfader, Core Audio PCM router
+  ResonanceAudio/      Swift 6 helper binary managing private Core Audio taps & JSON-RPC stdio control
+desktop/
+  eq.ts                Biquad synthesis, headroom preamp, K-weighted loudness estimation, curve summaries
+  spectral-tracker.ts  Rolling 8-band pre-EQ spectral analyzer (de-embeds active EQ)
+  dynamic-eq.ts        Event-driven musical section-change detector & feather scheduler
+  headphone-profiles.ts Built-in headphone acoustic profiles & Squiglink/AutoEQ FR parser
+  usage-cost.ts        Token usage & USD cost estimator for OpenAI and Claude
+  controller.ts        Audio routing state machine, loudness-matched live A/B, presets, MCP handlers
+  chat.ts              Listening assistant, tool execution, listening memory, feedback history
+  signal-view.ts       60 FPS Canvas spectrum analyzer, morph sweep, and animated directional arrows
+  main.ts / renderer.ts Electron main process, IPC bridge, and UI controller
+scripts/
+  build-audio.mjs      Compiles the Swift/C native helper
+  bundle-mac.mjs       Packages and ad-hoc signs dist/Resonance.app
+```
+
+---
+
+## Testing
+
+Run the TypeScript build and Node unit test suite:
+
+```bash
 npm test
+```
+
+Compile and run the native C DSP test suite (macOS):
+
+```bash
 cc -std=c11 -O2 -I Sources/ResonanceDSP/include Sources/ResonanceDSP/dsp.c tests/dsp.c -framework CoreAudio -o build/dsp-test
 ./build/dsp-test
 ```
 
-The hardware compatibility check still needs real playback on the target Mac and DAC. Resonance anchors a private system tap to the selected output stream when both stereo channels share a stream. The tap and playback can use Float32, Float64, or signed 16-, 24-, or 32-bit PCM at the selected output’s sample rate. For multichannel devices it uses the preferred stereo pair. [Core Audio device channel configuration](https://developer.apple.com/documentation/coreaudio/audiohardwaredevice?language=ob_3)
+---
 
-Automatic song-aware adaptation remains a separate milestone.
+## License
+
+Released under the [MIT License](LICENSE).

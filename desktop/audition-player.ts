@@ -1,5 +1,6 @@
 import { auditionRate, matchLevels, maxFileBytes, maxFileSeconds } from "./audition-dsp.js";
 import type { Program } from "./eq.js";
+import { applySpace } from "./space-dsp.js";
 import type { TrialInput, TrialSetup } from "./trials.js";
 
 export async function loadAudioFile(file: File) {
@@ -37,7 +38,7 @@ export async function loadAudioFile(file: File) {
 }
 
 async function renderClip(audio: AudioBuffer, clip: TrialInput, program: Program) {
-  const warmup = Math.min(clip.offsetFrames, auditionRate / 2);
+  const warmup = Math.min(clip.offsetFrames, program.space ? auditionRate * 3 : auditionRate / 2);
   const context = new OfflineAudioContext(2, clip.frames + warmup, auditionRate);
   const source = context.createBufferSource();
   source.buffer = audio;
@@ -60,6 +61,7 @@ async function renderClip(audio: AudioBuffer, clip: TrialInput, program: Program
   merge.connect(context.destination);
   source.start(0, (clip.offsetFrames - warmup) / auditionRate);
   const rendered = await context.startRendering();
+  if (program.space) applySpace(program.space, rendered.getChannelData(0), rendered.getChannelData(1));
   const result = context.createBuffer(2, clip.frames, auditionRate);
   const fade = Math.max(1, Math.min(Math.round(auditionRate * .008), Math.floor(clip.frames / 2)));
   for (let channel = 0; channel < 2; channel++) {

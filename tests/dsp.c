@@ -6,7 +6,7 @@
 static void analysis_window(void) {
     ResonanceDSP *dsp = resonance_create(4);
     assert(dsp);
-    assert(resonance_configure(dsp, NULL, 0, .5, true));
+    assert(resonance_configure(dsp, NULL, 0, .5, NULL, true));
     float input[2 * RESONANCE_ANALYSIS_FRAMES];
     float output[2 * RESONANCE_ANALYSIS_FRAMES];
     float measured[2 * RESONANCE_ANALYSIS_FRAMES];
@@ -23,6 +23,42 @@ static void analysis_window(void) {
     for (unsigned i = 0; i < 2 * RESONANCE_ANALYSIS_FRAMES; i++) assert(measured[i] == output[i]);
     assert(measured[1] == -.35f);
     assert(!resonance_read_analysis(dsp, measured));
+    resonance_destroy(dsp);
+}
+
+static void space_tail_and_bypass(void) {
+    const ResonanceSpace hall = {
+        .wet = .3, .damping = .5, .diffusion_left = 370, .diffusion_right = 542,
+        .reflections = {{1430, .93}, {1810, .91}, {2078, .90}, {2549, .88}},
+    };
+    ResonanceDSP *dsp = resonance_create(4);
+    assert(dsp && resonance_configure(dsp, NULL, 0, .9, &hall, true));
+    ResonanceSpace invalid = hall;
+    invalid.reflections[0].feedback = 1;
+    assert(!resonance_configure(dsp, NULL, 0, .9, &invalid, false));
+
+    float input[4096] = {1};
+    float silence[4096] = {0};
+    float left[4096], right[4096];
+    ResonanceStereoBuffer buffer = {input, silence, left, right, 1, 1, 4096};
+    resonance_process(dsp, buffer, false);
+    assert(left[0] == .9f && right[0] == 0);
+    assert(left[1429] == 0 && right[1429] == 0);
+    assert(fabsf(left[1430]) > .03f && fabsf(right[1430]) > .03f);
+    assert(left[1810] != right[1810]);
+
+    buffer.input_left = silence;
+    resonance_process(dsp, buffer, false);
+    double tail = 0;
+    for (unsigned i = 0; i < 4096; i++) tail += fabsf(left[i]) + fabsf(right[i]);
+    assert(tail > .1 && resonance_stats(dsp).clipped_frames == 0);
+
+    assert(resonance_configure(dsp, NULL, 0, 1, NULL, false));
+    resonance_process(dsp, buffer, false);
+    for (unsigned i = 4; i < 4096; i++) assert(left[i] == 0 && right[i] == 0);
+    assert(resonance_configure(dsp, NULL, 0, .9, &hall, false));
+    resonance_process(dsp, buffer, false);
+    for (unsigned i = 0; i < 4096; i++) assert(left[i] == 0 && right[i] == 0);
     resonance_destroy(dsp);
 }
 
@@ -104,15 +140,33 @@ static void route_native_pcm(void) {
 }
 #endif
 
+static void custom_feathered_fade(void) {
+    ResonanceDSP *dsp = resonance_create(4);
+    assert(dsp && resonance_configure(dsp, NULL, 0, 1.0, NULL, true));
+    float input[12];
+    float output[12];
+    for (unsigned i = 0; i < 12; i++) input[i] = 1.0f;
+    ResonanceStereoBuffer buffer = {input, input, output, output, 1, 1, 12};
+    assert(resonance_configure_fade(dsp, NULL, 0, 0.5, NULL, 8, false));
+    resonance_process(dsp, buffer, false);
+    assert(fabsf(output[0] - 1.0f) < 1e-6f);
+    assert(fabsf(output[4] - 0.75f) < 1e-5f); /* raised cosine midpoint */
+    assert(fabsf(output[8] - 0.5f) < 1e-6f);
+    for (unsigned i = 1; i <= 8; i++) assert(output[i] < output[i - 1]);
+    resonance_destroy(dsp);
+}
+
 int main(void) {
     analysis_window();
+    space_tail_and_bypass();
+    custom_feathered_fade();
     ResonanceDSP *dsp = resonance_create(4);
     assert(dsp);
     float input[] = {0.5, -0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5};
     float output[10] = {0};
     ResonanceStereoBuffer buffer = {input, input + 1, output, output + 1, 2, 2, 5};
     ResonanceSection left_cut = { .b0 = 0.5, .channels = 1 };
-    assert(resonance_configure(dsp, &left_cut, 1, 1, false));
+    assert(resonance_configure(dsp, &left_cut, 1, 1, NULL, false));
     resonance_process(dsp, buffer, false);
     assert(output[0] == 0.5 && output[8] == 0.25);
     for (unsigned frame = 0; frame < 5; frame++) {
@@ -120,8 +174,8 @@ int main(void) {
         if (frame > 0) assert(output[(frame - 1) * 2] > output[frame * 2]);
     }
     ResonanceSection unstable = { .b0 = 1, .a2 = 1, .channels = 3 };
-    assert(!resonance_configure(dsp, &unstable, 1, 1, false));
-    assert(!resonance_configure(dsp, NULL, 0, 1.1, false));
+    assert(!resonance_configure(dsp, &unstable, 1, 1, NULL, false));
+    assert(!resonance_configure(dsp, NULL, 0, 1.1, NULL, false));
 
     float right_input[] = {0, NAN};
     float left_input[] = {0.25, 3};

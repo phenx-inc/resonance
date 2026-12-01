@@ -16,6 +16,17 @@ typedef struct {
 } ResonanceSection;
 
 typedef struct {
+    uint32_t frames;
+    double feedback;
+} ResonanceReflection;
+
+typedef struct {
+    double wet, damping;
+    uint32_t diffusion_left, diffusion_right;
+    ResonanceReflection reflections[4];
+} ResonanceSpace;
+
+typedef struct {
     const float *input_left;
     const float *input_right;
     float *output_left;
@@ -35,7 +46,10 @@ typedef struct {
 ResonanceDSP *resonance_create(uint32_t fade_frames);
 void resonance_destroy(ResonanceDSP *dsp);
 bool resonance_configure(ResonanceDSP *dsp, const ResonanceSection *sections,
-                         size_t count, double gain, bool immediate);
+                         size_t count, double gain, const ResonanceSpace *space, bool immediate);
+bool resonance_configure_fade(ResonanceDSP *dsp, const ResonanceSection *sections,
+                              size_t count, double gain, const ResonanceSpace *space,
+                              uint32_t fade_frames, bool immediate);
 void resonance_process(ResonanceDSP *dsp, ResonanceStereoBuffer buffer, bool probe);
 ResonanceDSPStats resonance_stats(const ResonanceDSP *dsp);
 bool resonance_read_analysis(ResonanceDSP *dsp, float samples[2 * RESONANCE_ANALYSIS_FRAMES]);
